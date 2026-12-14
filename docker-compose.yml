@@ -1,0 +1,88 @@
+services:
+  gatex:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.example
+    environment:
+      GATEX_REDIS_URL: redis://redis:6379/0
+      GATEX_DATABASE_URL: postgresql://gatex:gatex@postgres:5432/gatex
+      GATEX_ALLOWED_UPSTREAM_HOSTS: localhost,127.0.0.1,demo-service-1,demo-service-2,demo-service-3
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gatex
+      POSTGRES_PASSWORD: gatex
+      POSTGRES_DB: gatex
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gatex"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  demo-service-1:
+    build:
+      context: .
+      dockerfile: demo_service/Dockerfile
+    environment:
+      INSTANCE_ID: demo-1
+
+  demo-service-2:
+    build:
+      context: .
+      dockerfile: demo_service/Dockerfile
+    environment:
+      INSTANCE_ID: demo-2
+
+  demo-service-3:
+    build:
+      context: .
+      dockerfile: demo_service/Dockerfile
+    environment:
+      INSTANCE_ID: demo-3
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+
+  nginx:
+    image: nginx:1.27-alpine
+    profiles: ["edge"]
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "80:80"
+    depends_on:
+      - gatex
+
