@@ -9,6 +9,7 @@ services:
       - .env.example
     environment:
       GATEX_REDIS_URL: redis://redis:6379/0
+      GATEX_DATABASE_ENABLED: "true"
       GATEX_DATABASE_URL: postgresql://gatex:gatex@postgres:5432/gatex
       GATEX_ALLOWED_UPSTREAM_HOSTS: localhost,127.0.0.1,demo-service-1,demo-service-2,demo-service-3
     depends_on:

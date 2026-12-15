@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +16,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # Application
     env: str = "development"
     host: str = "0.0.0.0"
     port: int = 8000
@@ -38,10 +39,53 @@ class Settings(BaseSettings):
     # Backing stores
     redis_url: str = "redis://localhost:6379/0"
     database_url: str = "postgresql://gatex:gatex@localhost:5432/gatex"
+
+    # PostgreSQL connection pool configuration
+    database_enabled: bool = False
+    database_pool_min_size: int = Field(default=2, ge=1)
+    database_pool_max_size: int = Field(default=10, ge=1)
+
+    database_connect_timeout: float = Field(
+        default=10.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
+
+    database_command_timeout: float = Field(
+        default=30.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
+
+    database_acquire_timeout: float = Field(
+        default=5.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
+
+    database_close_timeout: float = Field(
+        default=10.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
+
+    # Configuration synchronization
     snapshot_refresh_seconds: float = Field(default=5.0, gt=0)
+
+    # Upstream security
     allowed_upstream_hosts: str = (
         "localhost,127.0.0.1,demo-service-1,demo-service-2,demo-service-3"
     )
+
+    @model_validator(mode="after")
+    def validate_database_pool(self) -> "Settings":
+        """Ensure database pool configuration is valid."""
+        if self.database_pool_min_size > self.database_pool_max_size:
+            raise ValueError(
+                "database_pool_min_size cannot exceed database_pool_max_size"
+            )
+
+        return self
 
     @property
     def allowed_hosts_set(self) -> set[str]:
@@ -57,4 +101,3 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Return cached Settings instance."""
     return Settings()
-

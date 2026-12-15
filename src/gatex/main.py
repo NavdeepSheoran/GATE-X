@@ -2,7 +2,7 @@
 
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request, Response
@@ -77,44 +77,55 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        client = http_client or httpx.AsyncClient(
-            follow_redirects=False,
-            limits=httpx.Limits(
-                max_connections=cfg.max_concurrent_upstream_connections,
-                max_keepalive_connections=50,
-            ),
-        )
-        app.state.http_client = client
-        app.state.proxy = ProxyClient(client)
+        async with AsyncExitStack() as stack:
+            app.state.database_pool = None
+            if cfg.database_enabled:
+                from gatex.db.pool import create_database_pool
 
-        if owns_redis and cfg.redis_url:
-            try:
-                app.state.redis = Redis.from_url(cfg.redis_url, decode_responses=False)
-                rate_limiter.set_client(app.state.redis)
-            except Exception:
-                app.state.redis = None
-        else:
-            app.state.redis = redis_client
+                database_pool = create_database_pool(cfg)
+                stack.push_async_callback(database_pool.close)
+                await database_pool.start()
+                if not await database_pool.health_check():
+                    raise RuntimeError("PostgreSQL startup health check failed")
+                app.state.database_pool = database_pool
+                stack.callback(setattr, app.state, "database_pool", None)
 
-        health_checker = HealthChecker(
-            store=store,
-            client=client,
-            interval_seconds=cfg.health_probe_interval_seconds,
-        )
-        app.state.health_checker = health_checker
-        if enable_health_probes:
-            health_checker.start()
-
-        try:
-            yield
-        finally:
-            await health_checker.stop()
+            client = http_client or httpx.AsyncClient(
+                follow_redirects=False,
+                limits=httpx.Limits(
+                    max_connections=cfg.max_concurrent_upstream_connections,
+                    max_keepalive_connections=50,
+                ),
+            )
             if owns_http_client:
-                await client.aclose()
-            if owns_redis and getattr(app.state, "redis", None) is not None:
-                await app.state.redis.aclose()
+                stack.push_async_callback(client.aclose)
+            app.state.http_client = client
+            app.state.proxy = ProxyClient(client)
+
+            if owns_redis and cfg.redis_url:
+                try:
+                    app.state.redis = Redis.from_url(cfg.redis_url, decode_responses=False)
+                    stack.push_async_callback(app.state.redis.aclose)
+                    rate_limiter.set_client(app.state.redis)
+                except Exception:
+                    app.state.redis = None
+            else:
+                app.state.redis = redis_client
+
+            health_checker = HealthChecker(
+                store=store,
+                client=client,
+                interval_seconds=cfg.health_probe_interval_seconds,
+            )
+            app.state.health_checker = health_checker
+            stack.push_async_callback(health_checker.stop)
+            if enable_health_probes:
+                health_checker.start()
+
+            yield
 
     app = FastAPI(title="GateX API Gateway", version=__version__, lifespan=lifespan)
+    app.state.database_pool = None
     app.state.settings = cfg
     app.state.store = store
     app.state.balancer = balancer
@@ -293,4 +304,3 @@ def create_app(
 
 
 app = create_app()
-
