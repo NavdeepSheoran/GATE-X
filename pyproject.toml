@@ -46,4 +46,5 @@ src = ["src", "tests", "demo_service"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
-
+[tool.setuptools.package-data]
+"gatex.db.migrations" = ["*.sql"]
