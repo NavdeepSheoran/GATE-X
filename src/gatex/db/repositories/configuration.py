@@ -357,4 +357,3 @@ class ConfigurationRepository(BaseRepository):
             return False
 
         return True
-    

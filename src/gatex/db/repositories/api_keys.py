@@ -333,4 +333,3 @@ class ApiKeyRepository(BaseRepository):
                 return None
 
             return _to_api_key(record)
-        
