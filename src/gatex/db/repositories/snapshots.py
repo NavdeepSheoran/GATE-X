@@ -1,4 +1,3 @@
-
 """Configuration snapshot serialization and transactional version history."""
 
 from __future__ import annotations
@@ -17,16 +16,29 @@ def _json_default(value: Any) -> str:
     if isinstance(value, datetime):
         return value.isoformat()
 
-    raise TypeError(
-        f"Unsupported snapshot value: {type(value).__name__}"
-    )
+    raise TypeError(f"Unsupported snapshot value: {type(value).__name__}")
+
+
+def _serialize_record(
+    record: asyncpg.Record,
+) -> dict[str, Any]:
+    """Convert a persistent record into a JSON-compatible snapshot record."""
+
+    return {
+        field: (value.isoformat() if isinstance(value, datetime) else value)
+        for field, value in record.items()
+    }
 
 
 async def build_configuration_snapshot(
     connection: asyncpg.Connection,
     version: int,
 ) -> dict[str, Any]:
-    """Build a configuration snapshot from persistent records."""
+    """Build a JSON-compatible configuration snapshot from persistent records.
+
+    Public and historical snapshots share the same representation.
+    Credential hashes and transient runtime health are excluded.
+    """
 
     services = await connection.fetch(
         """
@@ -84,22 +96,10 @@ async def build_configuration_snapshot(
 
     return {
         "version": version,
-        "services": {
-            row["id"]: dict(row)
-            for row in services
-        },
-        "routes": {
-            row["id"]: dict(row)
-            for row in routes
-        },
-        "upstreams": {
-            row["id"]: dict(row)
-            for row in upstreams
-        },
-        "api_keys": {
-            row["id"]: dict(row)
-            for row in api_keys
-        },
+        "services": {row["id"]: _serialize_record(row) for row in services},
+        "routes": {row["id"]: _serialize_record(row) for row in routes},
+        "upstreams": {row["id"]: _serialize_record(row) for row in upstreams},
+        "api_keys": {row["id"]: _serialize_record(row) for row in api_keys},
     }
 
 
@@ -110,13 +110,9 @@ async def record_configuration_version(
     """Record a new configuration version inside a locked transaction."""
 
     if not connection.is_in_transaction():
-        raise RuntimeError(
-            "Configuration versioning requires an active transaction"
-        )
+        raise RuntimeError("Configuration versioning requires an active transaction")
 
-    current_version = await BaseRepository._current_version(
-        connection
-    )
+    current_version = await BaseRepository._current_version(connection)
 
     next_version = current_version + 1
 

@@ -113,14 +113,25 @@ class ConfigStore:
             if service_id not in self._snapshot.services:
                 raise ValueError(f"Unknown service_id: {service_id!r}")
             norm_prefix = path_prefix.rstrip("/") or "/"
-            upper_methods = {m.upper() for m in methods}
+            normalized_methods = list(
+                dict.fromkeys(m.strip().upper() for m in methods)
+            )
+            if {"ANY", "*"} & set(normalized_methods):
+                normalized_methods = ["ANY"]
+
+            upper_methods = set(normalized_methods)
             for existing in self._snapshot.routes.values():
                 if not existing.enabled:
                     continue
                 existing_prefix = existing.path_prefix.rstrip("/") or "/"
                 if existing_prefix == norm_prefix:
-                    overlap = upper_methods & {m.upper() for m in existing.methods}
-                    if overlap or "ANY" in upper_methods or "ANY" in existing.methods:
+                    existing_methods = {m.upper() for m in existing.methods}
+                    overlap = upper_methods & existing_methods
+                    if (
+                        overlap
+                        or {"ANY", "*"} & upper_methods
+                        or {"ANY", "*"} & existing_methods
+                    ):
                         methods_str = sorted(overlap or upper_methods)
                         raise ValueError(
                             f"Route conflict on {norm_prefix!r} for methods {methods_str}"
@@ -129,7 +140,7 @@ class ConfigStore:
                 id=f"rte_{uuid.uuid4().hex[:10]}",
                 service_id=service_id,
                 path_prefix=norm_prefix,
-                methods=[m.upper() for m in methods],
+                methods=normalized_methods,
                 required_scope=required_scope,
                 rate_limit_per_minute=rate_limit_per_minute,
                 timeout_seconds=timeout_seconds,

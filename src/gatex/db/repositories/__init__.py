@@ -1,8 +1,8 @@
 """Persistent configuration repositories for GATE-X."""
 
-from gatex.db.repositories.api_keys import ApiKeyRepository
-from gatex.db.repositories.base import BaseRepository
-from gatex.db.repositories.configuration import ConfigurationRepository
+from importlib import import_module
+from typing import Any
+
 from gatex.db.repositories.exceptions import (
     ConfigurationVersionError,
     RepositoryConflictError,
@@ -12,9 +12,15 @@ from gatex.db.repositories.exceptions import (
     RepositoryUnavailableError,
     RepositoryValidationError,
 )
-from gatex.db.repositories.routes import RouteRepository
-from gatex.db.repositories.services import ServiceRepository
-from gatex.db.repositories.upstreams import UpstreamRepository
+
+_LAZY_EXPORTS = {
+    "ApiKeyRepository": "api_keys",
+    "BaseRepository": "base",
+    "ConfigurationRepository": "configuration",
+    "RouteRepository": "routes",
+    "ServiceRepository": "services",
+    "UpstreamRepository": "upstreams",
+}
 
 __all__ = [
     "ApiKeyRepository",
@@ -31,3 +37,25 @@ __all__ = [
     "ServiceRepository",
     "UpstreamRepository",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    """Load PostgreSQL-dependent repositories only when requested."""
+
+    module_name = _LAZY_EXPORTS.get(name)
+
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+    module = import_module(f"{__name__}.{module_name}")
+
+    value = getattr(module, name)
+
+    globals()[name] = value
+
+    return value
+
+
+def __dir__() -> list[str]:
+    """Expose lazy repository exports during introspection."""
+    return sorted(set(globals()) | set(__all__))

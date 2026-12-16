@@ -101,7 +101,7 @@ def _normalize_methods(methods: list[str]) -> list[str]:
         if value not in normalized:
             normalized.append(value)
 
-    if "ANY" in normalized:
+    if "ANY" in normalized or "*" in normalized:
         return ["ANY"]
 
     return normalized
@@ -175,8 +175,8 @@ class RouteRepository(BaseRepository):
               AND enabled = TRUE
               AND (
                   methods && $2::text[]
-                  OR 'ANY' = ANY(methods)
-                  OR 'ANY' = ANY($2::text[])
+                  OR methods && ARRAY['ANY', '*']::text[]
+                  OR $2::text[] && ARRAY['ANY', '*']::text[]
               )
             LIMIT 1
             """,
